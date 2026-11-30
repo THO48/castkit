@@ -19,12 +19,12 @@ Android + CastKit 发送端 ── HTTP 视频库与原文件直传（端口 813
 
 ## 下载与安装
 
-当前最新版本：**[v2.0.0](https://github.com/THO48/castkit/releases/tag/v2.0.0)**
+当前最新版本：**[v2.0.1](https://github.com/THO48/castkit/releases/tag/v2.0.1)**
 
 | 文件 | 适用设备 | 大小 | 最低系统 | 原生 ABI |
 |---|---|---|---|---|
-| [`CastKit-Sender-2.0.0-debug.apk`](https://github.com/THO48/castkit/releases/download/v2.0.0/CastKit-Sender-2.0.0-debug.apk) | **发送端**（手机等输出端） | 19.2 MB | Android 8.0 (API 26) | 通用（纯 Java/Kotlin + Media3） |
-| [`CastKit-Receiver-2.0.0-debug.apk`](https://github.com/THO48/castkit/releases/download/v2.0.0/CastKit-Receiver-2.0.0-debug.apk) | **接收端**（平板 / 盒子 / 电视） | 31.4 MB | Android 7.0 (API 24) | `arm64-v8a` |
+| [`CastKit-Sender-2.0.1-debug.apk`](https://github.com/THO48/castkit/releases/download/v2.0.1/CastKit-Sender-2.0.1-debug.apk) | **发送端**（手机等输出端） | 19.2 MB | Android 8.0 (API 26) | 通用（纯 Java/Kotlin + Media3） |
+| [`CastKit-Receiver-2.0.1-debug.apk`](https://github.com/THO48/castkit/releases/download/v2.0.1/CastKit-Receiver-2.0.1-debug.apk) | **接收端**（平板 / 盒子 / 电视） | 31.4 MB | Android 7.0 (API 24) | `arm64-v8a` |
 
 ### 安装说明
 
@@ -35,9 +35,9 @@ Android + CastKit 发送端 ── HTTP 视频库与原文件直传（端口 813
 
 ### 快速上手
 
-1. **接收端**安装并打开 `CastKit-Receiver-2.0.0-debug.apk`，应用会自动开启 AirPlay（端口 `7000`）与 LANCast（TCP `8123` + UDP `8124` 自动发现）。
+1. **接收端**安装并打开 `CastKit-Receiver-2.0.1-debug.apk`，应用会自动开启 AirPlay（端口 `7000`）与 LANCast（TCP `8123` + UDP `8124` 自动发现）。
 2. **Apple 设备**：下拉控制中心 →「屏幕镜像」→ 选择接收端设备名即可。
-3. **Android 发送端**：安装 `CastKit-Sender-2.0.0-debug.apk`，同一 Wi-Fi 下自动发现接收端：
+3. **Android 发送端**：安装 `CastKit-Sender-2.0.1-debug.apk`，同一 Wi-Fi 下自动发现接收端：
    - 在**「投屏」**页一键开始屏幕镜像（可同步传输系统声音），或直接**「共享本机视频库」**让平板自行选片；
    - 在**「视频库」**页浏览目录播放，点击播放页右上角投屏按钮即可将当前视频原画质投送到接收端。
 
