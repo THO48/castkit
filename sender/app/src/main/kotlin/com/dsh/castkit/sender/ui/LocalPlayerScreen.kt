@@ -425,7 +425,9 @@ fun LocalPlayerScreen(
                             when (gestureKind) {
                                 GestureKind.SEEK -> {
                                     if (duration > 0) {
-                                        val deltaMs = (dragAccumX / size.width.coerceAtLeast(1) * 90_000f).toLong()
+                                        // 一整屏宽 = 片长的 1/3（与接收端同值）：长片不用反复搓，短片也不会蹭一下就滑完
+                                        val perScreenMs = duration / SEEK_WINDOW_DIVISOR
+                                        val deltaMs = (dragAccumX / size.width.coerceAtLeast(1) * perScreenMs).toLong()
                                         gestureSeekDeltaMs = deltaMs
                                         gestureSeekTargetMs = (dragStartPosMs + deltaMs).coerceIn(0L, duration)
                                     }
@@ -1262,6 +1264,16 @@ private fun RemoteCastConsole(
 }
 
 private const val OVERLAY_HIDE_MS = 4000L
+
+/**
+ * 横滑调进度时，**一整屏宽**对应多少时长 = 片长 / 该值。
+ *
+ * 片长的 1/3（整段片子 = 三次整屏滑动），按比例缩放、不设上限。与接收端同值，两端手感一致。
+ *
+ * 历史坑：固定「一屏宽 = 90 秒」会让所有超过 4 分半的片子退化成同一个灵敏度
+ * （长片轻滑只动几十秒、短片一屏滑完整片）—— 用户实测报过"长片和短片同样距离跳过的时间一样"。
+ */
+private const val SEEK_WINDOW_DIVISOR = 3f
 
 private fun formatSpeed(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0x" else "${speed}x"
