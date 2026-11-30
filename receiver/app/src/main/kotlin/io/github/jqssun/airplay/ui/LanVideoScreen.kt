@@ -179,11 +179,14 @@ fun LanVideoScreen(
     var dragStartVol by remember { mutableFloatStateOf(0f) }
     var dragStartBright by remember { mutableFloatStateOf(0.5f) }
 
-    // `state` 是普通入参，而下面两个 pointerInput 的 block 只在 key 变化时重新挂载：
-    // 它捕获的是挂载那一刻的 state（进播放页时 positionMs = 0），之后每次重组都不会换掉这份闭包。
-    // 于是横滑的起算点永远是片头，一滑就"跳回 00:00"。
-    // 过一层 rememberUpdatedState，回调里读到的才是按下那一刻的真实进度与时长。
+    // `state` 与回调都是普通入参，而下面 pointerInput 的 block 只在 key 变化时重新挂载：
+    // 若直接捕获入参，拿到的会是挂载那一刻的旧值（进播放页时 positionMs = 0，一滑就"跳回 00:00"）。
+    // 过一层 rememberUpdatedState，既能让回调读到按下那一刻的真实进度/时长与最新回调，
+    // 也无需把 durationMs 放进 pointerInput key（避免时长刷新中途取消手势导致 HUD 卡住）。
     val latestState by rememberUpdatedState(state)
+    val latestOnToggle by rememberUpdatedState(onToggle)
+    val latestOnSeek by rememberUpdatedState(onSeek)
+    val latestOnSeekBy by rememberUpdatedState(onSeekBy)
 
     LaunchedEffect(state.playing, overlayVisible, scrubMs, showSpeedMenu, showLibraryDrawer) {
         if (state.playing && overlayVisible && scrubMs == null && !showSpeedMenu && !showLibraryDrawer) {
@@ -241,7 +244,7 @@ fun LanVideoScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(controlsLocked, state.durationMs) {
+            .pointerInput(controlsLocked) {
                 detectTapGestures(
                     onTap = {
                         if (showSpeedMenu) showSpeedMenu = false
@@ -252,24 +255,24 @@ fun LanVideoScreen(
                         val w = size.width.toFloat().coerceAtLeast(1f)
                         when {
                             offset.x < w * 0.32f -> {
-                                onSeekBy(-10_000L)
+                                latestOnSeekBy(-10_000L)
                                 doubleTapHint = "-10 秒"
                                 doubleTapTick++
                             }
                             offset.x > w * 0.68f -> {
-                                onSeekBy(10_000L)
+                                latestOnSeekBy(10_000L)
                                 doubleTapHint = "+10 秒"
                                 doubleTapTick++
                             }
                             else -> {
-                                onToggle()
+                                latestOnToggle()
                                 overlayVisible = true
                             }
                         }
                     },
                 )
             }
-            .pointerInput(controlsLocked, state.durationMs) {
+            .pointerInput(controlsLocked) {
                 detectDragGestures(
                     onDragStart = {
                         if (controlsLocked) return@detectDragGestures
@@ -277,6 +280,8 @@ fun LanVideoScreen(
                         dragAccumY = 0f
                         gestureKind = LanGestureKind.NONE
                         dragStartPosMs = latestState.positionMs
+                        gestureSeekDeltaMs = 0L
+                        gestureSeekTargetMs = dragStartPosMs
                         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                         dragStartVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol
                         val curBright = activity?.window?.attributes?.screenBrightness ?: -1f
@@ -287,9 +292,13 @@ fun LanVideoScreen(
                         dragAccumX += dragAmount.x
                         dragAccumY += dragAmount.y
                         if (gestureKind == LanGestureKind.NONE) {
-                            if (abs(dragAccumX) > 28f && abs(dragAccumX) > abs(dragAccumY)) {
-                                gestureKind = LanGestureKind.SEEK
-                            } else if (abs(dragAccumY) > 28f) {
+                            if (abs(dragAccumX) > DRAG_SLOP_PX && abs(dragAccumX) > abs(dragAccumY)) {
+                                if (latestState.durationMs > 0) {
+                                    gestureKind = LanGestureKind.SEEK
+                                    // 扣掉触发方向锁定的初始死区，避免长片刚激活横滑瞬间突跳一大段
+                                    dragAccumX -= if (dragAccumX > 0f) DRAG_SLOP_PX else -DRAG_SLOP_PX
+                                }
+                            } else if (abs(dragAccumY) > DRAG_SLOP_PX) {
                                 gestureKind = if (change.position.x < size.width / 2f) {
                                     LanGestureKind.BRIGHTNESS
                                 } else {
@@ -303,9 +312,10 @@ fun LanVideoScreen(
                                 if (durationMs > 0) {
                                     // 一整屏宽 = 片长的 1/3（与发送端同值）：长片不用反复搓，短片也不会蹭一下就滑完
                                     val perScreenMs = durationMs / SEEK_WINDOW_DIVISOR
-                                    val deltaMs = (dragAccumX / size.width.coerceAtLeast(1) * perScreenMs).toLong()
-                                    gestureSeekDeltaMs = deltaMs
-                                    gestureSeekTargetMs = (dragStartPosMs + deltaMs).coerceIn(0L, durationMs)
+                                    val rawDeltaMs = (dragAccumX / size.width.coerceAtLeast(1) * perScreenMs).toLong()
+                                    val targetMs = (dragStartPosMs + rawDeltaMs).coerceIn(0L, durationMs)
+                                    gestureSeekTargetMs = targetMs
+                                    gestureSeekDeltaMs = targetMs - dragStartPosMs
                                 }
                             }
                             LanGestureKind.BRIGHTNESS -> {
@@ -332,7 +342,7 @@ fun LanVideoScreen(
                     },
                     onDragEnd = {
                         if (gestureKind == LanGestureKind.SEEK && latestState.durationMs > 0) {
-                            onSeek(gestureSeekTargetMs)
+                            latestOnSeek(gestureSeekTargetMs)
                         }
                         gestureKind = LanGestureKind.NONE
                     },
@@ -1076,3 +1086,4 @@ private const val OVERLAY_HIDE_MS = 4000L
  * （长片轻滑只动几十秒、短片一屏滑完整片），所以这里必须按片长算。
  */
 private const val SEEK_WINDOW_DIVISOR = 3f
+private const val DRAG_SLOP_PX = 28f

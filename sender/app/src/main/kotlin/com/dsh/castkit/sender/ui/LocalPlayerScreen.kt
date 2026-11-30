@@ -84,6 +84,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -341,12 +342,14 @@ fun LocalPlayerScreen(
         var dragStartPosMs by remember { mutableLongStateOf(0L) }
         var dragStartVol by remember { mutableFloatStateOf(0f) }
         var dragStartBright by remember { mutableFloatStateOf(0.5f) }
+        // `duration` 是普通局部变量，过一层 rememberUpdatedState 避免放进 pointerInput key 导致时长刷新中途取消手势
+        val latestDuration by rememberUpdatedState(duration)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .pointerInput(controlsLocked, duration) {
+                .pointerInput(controlsLocked) {
                     detectTapGestures(
                         onTap = {
                             if (showSpeedMenu) {
@@ -394,7 +397,7 @@ fun LocalPlayerScreen(
                         },
                     )
                 }
-                .pointerInput(controlsLocked, duration) {
+                .pointerInput(controlsLocked) {
                     detectDragGestures(
                         onDragStart = { startOffset ->
                             if (controlsLocked) return@detectDragGestures
@@ -402,6 +405,8 @@ fun LocalPlayerScreen(
                             dragAccumY = 0f
                             gestureKind = GestureKind.NONE
                             dragStartPosMs = player.state.value.positionMs
+                            gestureSeekDeltaMs = 0L
+                            gestureSeekTargetMs = dragStartPosMs
                             val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                             dragStartVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol
                             val curBright = activity?.window?.attributes?.screenBrightness ?: -1f
@@ -412,9 +417,13 @@ fun LocalPlayerScreen(
                             dragAccumX += dragAmount.x
                             dragAccumY += dragAmount.y
                             if (gestureKind == GestureKind.NONE) {
-                                if (abs(dragAccumX) > 28f && abs(dragAccumX) > abs(dragAccumY)) {
-                                    gestureKind = GestureKind.SEEK
-                                } else if (abs(dragAccumY) > 28f) {
+                                if (abs(dragAccumX) > DRAG_SLOP_PX && abs(dragAccumX) > abs(dragAccumY)) {
+                                    if (latestDuration > 0) {
+                                        gestureKind = GestureKind.SEEK
+                                        // 扣掉触发方向锁定的初始死区，避免长片刚激活横滑瞬间突跳一大段
+                                        dragAccumX -= if (dragAccumX > 0f) DRAG_SLOP_PX else -DRAG_SLOP_PX
+                                    }
+                                } else if (abs(dragAccumY) > DRAG_SLOP_PX) {
                                     gestureKind = if (change.position.x < size.width / 2f) {
                                         GestureKind.BRIGHTNESS
                                     } else {
@@ -424,12 +433,14 @@ fun LocalPlayerScreen(
                             }
                             when (gestureKind) {
                                 GestureKind.SEEK -> {
-                                    if (duration > 0) {
+                                    val durationMs = latestDuration
+                                    if (durationMs > 0) {
                                         // 一整屏宽 = 片长的 1/3（与接收端同值）：长片不用反复搓，短片也不会蹭一下就滑完
-                                        val perScreenMs = duration / SEEK_WINDOW_DIVISOR
-                                        val deltaMs = (dragAccumX / size.width.coerceAtLeast(1) * perScreenMs).toLong()
-                                        gestureSeekDeltaMs = deltaMs
-                                        gestureSeekTargetMs = (dragStartPosMs + deltaMs).coerceIn(0L, duration)
+                                        val perScreenMs = durationMs / SEEK_WINDOW_DIVISOR
+                                        val rawDeltaMs = (dragAccumX / size.width.coerceAtLeast(1) * perScreenMs).toLong()
+                                        val targetMs = (dragStartPosMs + rawDeltaMs).coerceIn(0L, durationMs)
+                                        gestureSeekTargetMs = targetMs
+                                        gestureSeekDeltaMs = targetMs - dragStartPosMs
                                     }
                                 }
                                 GestureKind.BRIGHTNESS -> {
@@ -455,7 +466,7 @@ fun LocalPlayerScreen(
                             }
                         },
                         onDragEnd = {
-                            if (gestureKind == GestureKind.SEEK && duration > 0) {
+                            if (gestureKind == GestureKind.SEEK && latestDuration > 0) {
                                 player.seekTo(gestureSeekTargetMs)
                             }
                             gestureKind = GestureKind.NONE
@@ -1274,6 +1285,7 @@ private const val OVERLAY_HIDE_MS = 4000L
  * （长片轻滑只动几十秒、短片一屏滑完整片）—— 用户实测报过"长片和短片同样距离跳过的时间一样"。
  */
 private const val SEEK_WINDOW_DIVISOR = 3f
+private const val DRAG_SLOP_PX = 28f
 
 private fun formatSpeed(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0x" else "${speed}x"
