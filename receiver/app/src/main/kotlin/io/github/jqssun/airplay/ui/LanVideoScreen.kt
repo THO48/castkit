@@ -85,6 +85,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -178,6 +179,12 @@ fun LanVideoScreen(
     var dragStartVol by remember { mutableFloatStateOf(0f) }
     var dragStartBright by remember { mutableFloatStateOf(0.5f) }
 
+    // `state` 是普通入参，而下面两个 pointerInput 的 block 只在 key 变化时重新挂载：
+    // 它捕获的是挂载那一刻的 state（进播放页时 positionMs = 0），之后每次重组都不会换掉这份闭包。
+    // 于是横滑的起算点永远是片头，一滑就"跳回 00:00"。
+    // 过一层 rememberUpdatedState，回调里读到的才是按下那一刻的真实进度与时长。
+    val latestState by rememberUpdatedState(state)
+
     LaunchedEffect(state.playing, overlayVisible, scrubMs, showSpeedMenu, showLibraryDrawer) {
         if (state.playing && overlayVisible && scrubMs == null && !showSpeedMenu && !showLibraryDrawer) {
             delay(OVERLAY_HIDE_MS)
@@ -269,7 +276,7 @@ fun LanVideoScreen(
                         dragAccumX = 0f
                         dragAccumY = 0f
                         gestureKind = LanGestureKind.NONE
-                        dragStartPosMs = state.positionMs
+                        dragStartPosMs = latestState.positionMs
                         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                         dragStartVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol
                         val curBright = activity?.window?.attributes?.screenBrightness ?: -1f
@@ -292,10 +299,11 @@ fun LanVideoScreen(
                         }
                         when (gestureKind) {
                             LanGestureKind.SEEK -> {
-                                if (state.durationMs > 0) {
+                                val durationMs = latestState.durationMs
+                                if (durationMs > 0) {
                                     val deltaMs = (dragAccumX / size.width.coerceAtLeast(1) * 90_000f).toLong()
                                     gestureSeekDeltaMs = deltaMs
-                                    gestureSeekTargetMs = (dragStartPosMs + deltaMs).coerceIn(0L, state.durationMs)
+                                    gestureSeekTargetMs = (dragStartPosMs + deltaMs).coerceIn(0L, durationMs)
                                 }
                             }
                             LanGestureKind.BRIGHTNESS -> {
@@ -321,7 +329,7 @@ fun LanVideoScreen(
                         }
                     },
                     onDragEnd = {
-                        if (gestureKind == LanGestureKind.SEEK && state.durationMs > 0) {
+                        if (gestureKind == LanGestureKind.SEEK && latestState.durationMs > 0) {
                             onSeek(gestureSeekTargetMs)
                         }
                         gestureKind = LanGestureKind.NONE
@@ -1056,3 +1064,4 @@ private fun formatTime(ms: Long): String {
 }
 
 private const val OVERLAY_HIDE_MS = 4000L
+
